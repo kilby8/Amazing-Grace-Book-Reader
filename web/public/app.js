@@ -143,6 +143,7 @@ const els = {
   sleepChipLabel: $("sleepChipLabel"),
   bookmarkBtn: $("bookmarkBtn"),
   voiceBtn: $("voiceBtn"),
+  voiceSample: $("voiceSample"),
   voiceBtnLabel: $("voiceBtnLabel"),
   voiceDialog: $("voiceDialog"),
   readAlong: $("readAlong"),
@@ -3459,10 +3460,74 @@ function syncSleepChip() {
 }
 
 // ----- voice sheet -----
+// Every narrator the natural voice server knows by name (Kyutai Pocket
+// TTS built-ins, the same set Dragon Haven's voice server offers). All of
+// them were checked against the hosted server on 2026-12-14.
+const POCKET_VOICE_GROUPS = [
+  { title: "Favorites", voices: [
+    ["alba", "Alba", "Warm, calm"],
+    ["eve", "Eve", "Bright, clear"],
+    ["lola", "Lola", "Soft, gentle"],
+  ] },
+  { title: "Audiobook narrators", voices: [
+    ["stuart_bell", "Stuart", "Unhurried storyteller"],
+    ["peter_yearsley", "Peter", "Deep, steady"],
+    ["bill_boerst", "Bill", "Plain, steady"],
+    ["caro_davy", "Caro", "Unhurried storyteller"],
+  ] },
+  { title: "British and Scottish", voices: [
+    ["anna", "Anna", "English, light"],
+    ["vera", "Vera", "English, clear"],
+    ["fantine", "Fantine", "English, Northern"],
+    ["charles", "Charles", "English, crisp"],
+    ["paul", "Paul", "English, Midlands"],
+    ["eponine", "Eponine", "Scottish"],
+  ] },
+  { title: "American and Canadian", voices: [
+    ["george", "George", "American"],
+    ["michael", "Michael", "American"],
+    ["mary", "Mary", "American"],
+    ["jane", "Jane", "American"],
+    ["azelma", "Azelma", "Canadian"],
+  ] },
+  { title: "Character voices", voices: [
+    ["marius", "Marius", "Relaxed, everyday"],
+    ["jean", "Jean", "Low, even"],
+    ["javert", "Javert", "Deep, slow"],
+    ["cosette", "Cosette", "Expressive"],
+  ] },
+];
+const POCKET_VOICE_NAMES = new Map(POCKET_VOICE_GROUPS.flatMap((g) => g.voices.map(([id, name]) => [id, name])));
+(function renderVoicePicks() {
+  const root = $("voicePicks");
+  root.innerHTML = "";
+  for (const g of POCKET_VOICE_GROUPS) {
+    const h = document.createElement("h3");
+    h.className = "voice-group-title";
+    h.textContent = g.title;
+    const grid = document.createElement("div");
+    grid.className = "voice-picks";
+    for (const [id, name, desc] of g.voices) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "voice-pick";
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", "false");
+      b.dataset.voice = id;
+      const n = document.createElement("span"); n.className = "voice-pick-name"; n.textContent = name;
+      const d = document.createElement("span"); d.className = "voice-pick-desc"; d.textContent = desc;
+      b.append(n, d);
+      grid.appendChild(b);
+    }
+    root.append(h, grid);
+  }
+})();
 function voiceName() {
   if (els.engine.value === "browser") return "Device voice";
   if (els.engine.value === "elevenlabs") return "Premium voice";
   const v = els.pocketVoice.value.trim();
+  const known = POCKET_VOICE_NAMES.get(v.toLowerCase());
+  if (known) return known;
   return /^[a-z]+$/i.test(v) ? v.charAt(0).toUpperCase() + v.slice(1) : "Custom voice";
 }
 function syncVoicePicks() {
@@ -3489,6 +3554,44 @@ document.querySelectorAll(".voice-pick").forEach((b) => b.addEventListener("clic
 }));
 els.pocketVoice.addEventListener("change", syncVoicePicks);
 els.engine.addEventListener("change", syncVoicePicks);
+
+// "Hear this voice": a short line in the chosen narrator. While a book is
+// playing, picking a voice already restarts it in that voice, so the
+// sample is only for when nothing is playing.
+const VOICE_SAMPLE_TEXT = "It was a quiet evening, and the story was only beginning.";
+let voiceSample = null; // { ctl, audio, url }
+function stopVoiceSample() {
+  if (!voiceSample) return;
+  voiceSample.ctl.abort();
+  if (voiceSample.audio) voiceSample.audio.pause();
+  if (voiceSample.url) URL.revokeObjectURL(voiceSample.url);
+  voiceSample = null;
+  els.voiceSample.textContent = "Hear this voice";
+}
+els.voiceSample.addEventListener("click", async () => {
+  if (voiceSample) { stopVoiceSample(); return; }
+  if (state.isPlaying) { setStatus("You're hearing this voice now.", "ok"); return; }
+  const base = (els.pocketUrl.value || "").trim().replace(/\/+$/, "");
+  if (!base) { setStatus("Set the natural voice server under Voice, Advanced.", "err"); return; }
+  const me = { ctl: new AbortController(), audio: null, url: null };
+  voiceSample = me;
+  els.voiceSample.textContent = "Loading \u2026 (tap to stop)";
+  try {
+    const bytes = await pocketTts(base, els.pocketVoice.value.trim() || undefined, VOICE_SAMPLE_TEXT, 30000, me.ctl.signal);
+    if (voiceSample !== me) return;
+    me.url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+    me.audio = new Audio(me.url);
+    me.audio.addEventListener("ended", () => { if (voiceSample === me) stopVoiceSample(); });
+    els.voiceSample.textContent = "Stop";
+    await me.audio.play();
+  } catch (e) {
+    if (voiceSample !== me) return;
+    stopVoiceSample();
+    if (e.name !== "AbortError") setStatus(`Couldn't play a sample: ${e.timeout ? "the voice server didn't answer" : e.message}`, "err");
+  }
+});
+els.pocketVoice.addEventListener("change", stopVoiceSample);
+els.voiceDialog.addEventListener("close", stopVoiceSample);
 els.voiceBtn.addEventListener("click", () => {
   if (typeof els.voiceDialog.showModal === "function") els.voiceDialog.showModal();
   else els.voiceDialog.setAttribute("open", "");

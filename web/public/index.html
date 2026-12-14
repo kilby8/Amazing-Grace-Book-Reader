@@ -563,11 +563,10 @@
 
       <div class="field" id="pocketVoiceRow" hidden>
         <span class="field-label">Narrator</span>
-        <div class="voice-picks" role="radiogroup" aria-label="Narrator">
+        <div id="voicePicks" class="voice-groups" role="radiogroup" aria-label="Narrator">
           <button type="button" class="voice-pick" role="radio" data-voice="alba" aria-checked="true"><span class="voice-pick-name">Alba</span><span class="voice-pick-desc">Warm, calm</span></button>
-          <button type="button" class="voice-pick" role="radio" data-voice="eve" aria-checked="false"><span class="voice-pick-name">Eve</span><span class="voice-pick-desc">Bright, clear</span></button>
-          <button type="button" class="voice-pick" role="radio" data-voice="lola" aria-checked="false"><span class="voice-pick-name">Lola</span><span class="voice-pick-desc">Soft, gentle</span></button>
         </div>
+        <button id="voiceSample" type="button" class="btn btn-ghost voice-sample">Hear this voice</button>
       </div>
 
       <div class="field" id="browserVoiceRow">

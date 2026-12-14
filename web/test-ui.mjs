@@ -60,6 +60,7 @@ const PAGES = [SENTENCES, SENTENCES.map((s) => s.replace("sentence", "line")), S
 
 // ----- stand-in Pocket voice: 1 s of tone per 20 characters, fast -----
 const requested = [];
+const requestedVoices = [];
 const pocket = http.createServer((req, res) => {
   const cors = { "Access-Control-Allow-Origin": "*" };
   if (req.method === "OPTIONS") { res.writeHead(204, { ...cors, "Access-Control-Allow-Headers": "*" }); return res.end(); }
@@ -71,6 +72,8 @@ const pocket = http.createServer((req, res) => {
     const m = body.match(/name="text"\r\n\r\n([\s\S]*?)\r\n--/);
     const text = m ? m[1] : "";
     requested.push(text);
+    const vm = body.match(/name="voice_url"\r\n\r\n([\s\S]*?)\r\n--/);
+    requestedVoices.push(vm ? vm[1] : "");
     const rate = 24000, n = Math.max(1, Math.round((text.length / 20) * rate));
     const b = Buffer.alloc(44 + n * 2);
     b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVE", 8); b.write("fmt ", 12);
@@ -269,6 +272,21 @@ try {
     await page.click("#voiceBtn");
     await page.click('.voice-pick[data-voice="eve"]');
     check("voice pick sets the narrator", (await page.$eval("#pocketVoice", (n) => n.value)) === "eve" && (await text(page, "#voiceBtnLabel")) === "Eve");
+    const picks = await page.$$eval(".voice-pick", (bs) => bs.map((b) => b.dataset.voice));
+    check("voice sheet lists every narrator", picks.length === 22 && new Set(picks).size === 22 && ["alba", "stuart_bell", "peter_yearsley", "george", "eponine", "javert"].every((v) => picks.includes(v)), picks.join(","));
+    check("voices come in groups", (await page.$$eval(".voice-group-title", (hs) => hs.map((h) => h.textContent))).includes("Audiobook narrators"));
+    await page.click('.voice-pick[data-voice="stuart_bell"]');
+    check("an audiobook narrator gets a proper name", (await page.$eval("#pocketVoice", (n) => n.value)) === "stuart_bell" && (await text(page, "#voiceBtnLabel")) === "Stuart");
+    check("only one narrator is checked", (await page.$$eval('.voice-pick[aria-checked="true"]', (bs) => bs.map((b) => b.dataset.voice))).join() === "stuart_bell");
+    // Picking a voice restarts a paused book; pause it again without touching the page behind the sheet.
+    if (await visible(page, "#pause")) { await page.evaluate(() => document.getElementById("pause").click()); await sleep(300); }
+    const voicesBefore = requestedVoices.length;
+    await page.click("#voiceSample");
+    await sleep(800);
+    const sampled = requestedVoices.slice(voicesBefore);
+    check("Hear this voice asks for the chosen narrator", sampled.includes("stuart_bell") && requested.some((t) => /quiet evening/.test(t)), sampled.join(","));
+    await page.click('.voice-pick[data-voice="eve"]');
+    check("picking a voice stops the sample", (await text(page, "#voiceSample")) === "Hear this voice");
     await page.evaluate(() => document.getElementById("voiceDialog").close());
 
     // Theme persists.
