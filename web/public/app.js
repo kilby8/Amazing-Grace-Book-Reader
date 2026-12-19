@@ -3462,39 +3462,37 @@ function syncSleepChip() {
 // ----- voice sheet -----
 // Every narrator the natural voice server knows by name (Kyutai Pocket
 // TTS built-ins, the same set Dragon Haven's voice server offers). All of
-// them were checked against the hosted server on 2026-12-14.
+// them were checked against the hosted server on 2026-12-14. Grouped by
+// female and male voice (from the speaker each voice was made from, and
+// checked by measuring each voice's pitch on the hosted server on
+// 2026-12-19: every male voice sits near 70-145 Hz, every female one
+// near 160-220 Hz; Alba measured about 130 Hz).
 const POCKET_VOICE_GROUPS = [
-  { title: "Favorites", voices: [
-    ["alba", "Alba", "Warm, calm"],
-    ["eve", "Eve", "Bright, clear"],
+  { title: "Female voices", voices: [
+    ["eve", "Eve", "American, bright"],
     ["lola", "Lola", "Soft, gentle"],
-  ] },
-  { title: "Audiobook narrators", voices: [
-    ["stuart_bell", "Stuart", "Unhurried storyteller"],
-    ["peter_yearsley", "Peter", "Deep, steady"],
-    ["bill_boerst", "Bill", "Plain, steady"],
     ["caro_davy", "Caro", "Unhurried storyteller"],
-  ] },
-  { title: "British and Scottish", voices: [
     ["anna", "Anna", "English, light"],
     ["vera", "Vera", "English, clear"],
     ["fantine", "Fantine", "English, Northern"],
-    ["charles", "Charles", "English, crisp"],
-    ["paul", "Paul", "English, Midlands"],
     ["eponine", "Eponine", "Scottish"],
-  ] },
-  { title: "American and Canadian", voices: [
-    ["george", "George", "American"],
-    ["michael", "Michael", "American"],
     ["mary", "Mary", "American"],
     ["jane", "Jane", "American"],
     ["azelma", "Azelma", "Canadian"],
+    ["cosette", "Cosette", "Expressive"],
   ] },
-  { title: "Character voices", voices: [
+  { title: "Male voices", voices: [
+    ["alba", "Alba", "Warm, calm"],
+    ["stuart_bell", "Stuart", "Unhurried storyteller"],
+    ["peter_yearsley", "Peter", "Deep, steady"],
+    ["bill_boerst", "Bill", "Plain, steady"],
+    ["charles", "Charles", "English, crisp"],
+    ["paul", "Paul", "English, Midlands"],
+    ["george", "George", "American"],
+    ["michael", "Michael", "American"],
     ["marius", "Marius", "Relaxed, everyday"],
     ["jean", "Jean", "Low, even"],
     ["javert", "Javert", "Deep, slow"],
-    ["cosette", "Cosette", "Expressive"],
   ] },
 ];
 const POCKET_VOICE_NAMES = new Map(POCKET_VOICE_GROUPS.flatMap((g) => g.voices.map(([id, name]) => [id, name])));

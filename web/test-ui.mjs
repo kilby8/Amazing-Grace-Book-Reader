@@ -274,7 +274,7 @@ try {
     check("voice pick sets the narrator", (await page.$eval("#pocketVoice", (n) => n.value)) === "eve" && (await text(page, "#voiceBtnLabel")) === "Eve");
     const picks = await page.$$eval(".voice-pick", (bs) => bs.map((b) => b.dataset.voice));
     check("voice sheet lists every narrator", picks.length === 22 && new Set(picks).size === 22 && ["alba", "stuart_bell", "peter_yearsley", "george", "eponine", "javert"].every((v) => picks.includes(v)), picks.join(","));
-    check("voices come in groups", (await page.$$eval(".voice-group-title", (hs) => hs.map((h) => h.textContent))).includes("Audiobook narrators"));
+    check("voices are grouped female then male", (await page.$$eval(".voice-group-title", (hs) => hs.map((h) => h.textContent))).join("|") === "Female voices|Male voices");
     await page.click('.voice-pick[data-voice="stuart_bell"]');
     check("an audiobook narrator gets a proper name", (await page.$eval("#pocketVoice", (n) => n.value)) === "stuart_bell" && (await text(page, "#voiceBtnLabel")) === "Stuart");
     check("only one narrator is checked", (await page.$$eval('.voice-pick[aria-checked="true"]', (bs) => bs.map((b) => b.dataset.voice))).join() === "stuart_bell");
