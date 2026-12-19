@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { startCdn } from "./test-cdn.mjs";
 import { cleanPage, joinLines, finishBook, suggestOrder, buildEpub, tidy, sameHead } from "./public/scan-text.js";
+import { findPage, findPaper, homography, applyH, textAngle, linePitch, quadSize } from "./public/scan-geometry.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIX = join(HERE, "test-fixtures", "scan");
@@ -83,6 +84,57 @@ check("page-number order is suggested when the photos are out of order",
   JSON.stringify(suggestOrder([{ pageNumber: 41 }, { pageNumber: 43 }, { pageNumber: 42 }])) === "[0,2,1]");
 check("no suggestion when already in order or numbers are missing",
   suggestOrder([{ pageNumber: 1 }, { pageNumber: 2 }]) === null && suggestOrder([{ pageNumber: 2 }, { pageNumber: null }]) === null);
+
+// Italic h read as b: mended only where the b can't be right.
+check("italic h read as b is mended", tidy("as be bad counted them since be was a boy, and be knew the drivers by bis side; tbe road wbere ber mucb rougb clotb lay") ===
+  "as he had counted them since he was a boy, and he knew the drivers by his side; the road where her much rough cloth lay", tidy("as be bad counted them since be was a boy, and be knew the drivers by bis side; tbe road wbere ber mucb rougb clotb lay"));
+check("real b words are left alone", tidy("It will be had for a song. To be was the plan. He had a bad day, a bad tempered dog, the bad man. I want to be seen. The club, a lamb, the web site, subway, bob.") ===
+  "It will be had for a song. To be was the plan. He had a bad day, a bad tempered dog, the bad man. I want to be seen. The club, a lamb, the web site, subway, bob.");
+
+// ----- 1b. finding and squaring up the page (synthetic photos) -----
+{
+  // A sheet of paper with lines of "print", turned and off-centre, on a
+  // grainy dark table.
+  const W = 900, H = 1200;
+  const make = (deg, cx, cy, pw, ph, spacing, table = "dark") => {
+    const g = new Float32Array(W * H);
+    const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const u = (x - cx) * c + (y - cy) * s, v = -(x - cx) * s + (y - cy) * c;
+        let val;
+        if (Math.abs(u) < pw / 2 && Math.abs(v) < ph / 2) {
+          val = 225;
+          const row = v + ph / 2 - 60;
+          if (row > 0 && row < ph - 200 && Math.abs(u) < pw / 2 - 50 && row % spacing < spacing * 0.35 && Math.sin(u / 5) > -0.6) val = 40;
+        } else val = table === "dark" ? 60 + 25 * Math.sin(x / 3) + 10 * rnd() : 120 + 30 * Math.sin(x / 2.5);
+        g[y * W + x] = val;
+      }
+    }
+    const corners = [[-pw / 2, -ph / 2], [pw / 2, -ph / 2], [pw / 2, ph / 2], [-pw / 2, ph / 2]].map(([u, v]) => [cx + u * c - v * s, cy + u * s + v * c]);
+    return { g, corners };
+  };
+  const near = (q, corners, tol) => q && q.every((p, i) => Math.hypot(p[0] - corners[i][0], p[1] - corners[i][1]) < tol);
+  const t1 = make(12, 520, 640, 480, 640, 30);
+  const q1 = findPage(t1.g, W, H);
+  check("a turned, off-centre page is found to its corners", near(q1, t1.corners, 30), JSON.stringify(q1));
+  const t2 = make(-25, 380, 520, 420, 560, 24, "wood");
+  check("a page turned the other way on wood grain is found", near(findPage(t2.g, W, H), t2.corners, 30));
+  check("the tilt of the print is measured", Math.abs(textAngle(t1.g, W, H, 20) - 12) < 1, String(textAngle(t1.g, W, H, 20)));
+  check("the line spacing is measured", Math.abs(linePitch(t1.g, W, H, 12) - 30) < 2, String(linePitch(t1.g, W, H, 12)));
+  const big = make(5, 700, 900, 1100, 1500, 30);
+  const paper = findPaper(big.g, W, H);
+  check("a close-up running off the photo isn't squared up, but the paper is marked", !paper.quad && paper.mask && paper.mask.data.some((v) => !v), JSON.stringify({ quad: paper.quad, mask: !!paper.mask }));
+  const blank = new Float32Array(W * H).fill(200);
+  check("no page found in a plain photo", findPage(blank, W, H) === null);
+  const Hm = homography([[0, 0], [100, 0], [100, 150], [0, 150]], [[10, 20], [120, 5], [130, 170], [0, 160]]);
+  const m = applyH(Hm, 100, 150);
+  check("the perspective map sends corner to corner", Math.abs(m[0] - 130) < 1e-6 && Math.abs(m[1] - 170) < 1e-6);
+  const sz = quadSize([[0, 0], [100, 0], [100, 200], [0, 200]]);
+  check("page size comes from its sides", sz.w === 100 && sz.h === 200);
+}
 
 // ----- 2. the EPUB -----
 {
@@ -243,6 +295,27 @@ if (!CHROME || !process.env.CDN_DIR) {
     check("hard photos still read at 92% or better", dimAcc.every((a) => a >= 0.92));
     await page.click("#scanDiscard");
     check("Start over clears the pages", await page.$$eval("#scanList li", (n) => n.length) === 0);
+
+    // Crooked photos: turned up to 33 degrees, off to one side, small in
+    // the frame, shot at an angle, on wood, cloth and a pale desk, a
+    // close-up running off the photo, and set in italic, bold, old-style,
+    // typewriter, display and light sans type.
+    const crooked = JSON.parse(readFileSync(join(FIX, "crooked.json"), "utf8")).pages;
+    const t1 = Date.now();
+    await (await page.$("#scanPicker")).uploadFile(...crooked.map((p) => join(FIX, p.file)));
+    await page.waitForFunction((k) => {
+      const s = [...document.querySelectorAll("#scanList .scan-state")].map((n) => n.textContent);
+      return s.length === k && s.every((t) => !/Waiting|Reading/.test(t));
+    }, { timeout: 900000, polling: 1000 }, crooked.length);
+    const crookedSecs = (Date.now() - t1) / 1000;
+    const ct = await page.$$eval("#scanList textarea", (n) => n.map((t) => t.value));
+    const cAcc = crooked.map((p, i) => wordAccuracy(p.paras.join(" "), ct[i] || ""));
+    crooked.forEach((p, i) => console.log(`      ${p.file} ${(cAcc[i] * 100).toFixed(1)}%  ${p.what}`));
+    const cMean = cAcc.reduce((a, b) => a + b, 0) / cAcc.length;
+    console.log(`      crooked photos: ${(cMean * 100).toFixed(1)}% of words right on average, ${(crookedSecs / crooked.length).toFixed(1)} s a page`);
+    check(`crooked photos read at 96% or better on average (got ${(cMean * 100).toFixed(1)}%)`, cMean >= 0.96);
+    check("every crooked photo reads at 90% or better", cAcc.every((a) => a >= 0.9), cAcc.map((a) => (a * 100).toFixed(1)).join(", "));
+    await page.click("#scanDiscard");
     check("no page errors", pageErrors.length === 0, pageErrors.join(" | "));
   } catch (e) {
     fail++;

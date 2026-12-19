@@ -13,18 +13,33 @@ Turn photos of a printed book into a book you can listen to.
    (WebAssembly, English `4.0.0_best_int` data, about 5 MB, fetched once
    from jsDelivr and then cached by the browser). Nothing is uploaded until
    the book is saved.
-3. Before reading, the photo is cleaned up (`preparePhoto` in
-   `public/scan.js`): turned upright using its EXIF orientation, sized to
-   1600–2600 px, the lighting flattened (each pixel divided by the
-   brightness around it, so a shadow or dim corner becomes plain paper), the
-   table around the page painted white, and the contrast stretched.
-4. A weak read (few words or low confidence) is tried again with firmer
-   clean-up, then sideways and upside down. The best read wins.
+3. Before reading, the photo is squared up (`preparePhoto` in
+   `public/scan.js`, maths in `public/scan-geometry.js`):
+   - turned upright using its EXIF orientation;
+   - the sheet of paper is found (the bright, even region; wood grain and
+     patterned cloth are told apart by how busy they are) and cut out
+     along its own four edges with a perspective warp, so a page that is
+     turned, off to one side, small in the frame or shot at an angle comes
+     out as a flat, upright rectangle, and the table is gone;
+   - a close-up whose page runs off the photo can't be cut out, but the
+     table showing round it is painted white;
+   - any tilt left in the lines of print is levelled (the angle at which
+     the ink piles up into the sharpest rows);
+   - the print is scaled so lines are about 58 px apart, the size
+     Tesseract reads best, whatever the typeface or how far away the photo
+     was taken;
+   - the lighting is flattened (each pixel divided by the brightness
+     around it, so a shadow or dim corner becomes plain paper) and the
+     contrast stretched.
+4. A weak read (few words or low confidence) is tried again at another
+   size, then sideways and upside down, then with heavier strokes (thin or
+   faded type), then the old way without squaring up. The best read wins.
 5. The text is tidied (`public/scan-text.js`): running heads and page numbers
    come out (the printed number is kept as the page label), words hyphenated
    at line ends are mended, specks at the paper's edge are dropped, lines are
-   joined into paragraphs using indents, and a bar read for a capital I is
-   fixed. Words split across two pages are mended when the book is made.
+   joined into paragraphs using indents, a bar read for a capital I is
+   fixed, and an italic h read as a b is mended where the b can't be right
+   ("tbe", "bis", "be was", "she bad been"). Words split across two pages are mended when the book is made.
 6. Pages the reader is less sure of are marked **Check this page** with the
    text open to fix. If the printed page numbers say the photos are out of
    order, **Put in page order** appears.
@@ -52,14 +67,25 @@ CDN_DIR also needs the unpacked npm packages `tesseract.js@5.1.1`,
 Fixtures in `test-fixtures/scan/` are photos of four printed pages of
 original text (`pages.json`): `IMG_*` are ordinary phone photos (one
 sideways, two out of order), `DIM_*` are dim, blurred, tilted, curled and
-low resolution. Results on 2026-11-14: ordinary photos 100% of words right,
-dim ones 97–99%, about 5 s a page on a laptop.
+low resolution. `CROOKED_*` (`crooked.json`, made by `make-crooked.mjs`)
+are crooked photos: turned up to 33°, off-centre, small in the frame, shot
+at an angle, on wood grain, patterned cloth and a pale desk, close-ups
+running off the photo, set in italic, bold, old-style, typewriter,
+display-serif and light sans type.
+
+Results on 2026-12-19: ordinary photos 100% of words right, dim ones
+97–98%, crooked ones 98.7% on average (every one at least 91%; before the
+squaring-up, 57%), about 1.6 s a page for the crooked ones.
 
 ## Limits
 
 - English only for now (other languages are one more data file each).
-- Handwriting, very ornate type and pages with pictures or columns read
-  less well; tables come out as plain lines.
+- Handwriting, blackletter and script type, and pages with pictures or
+  columns read less well; tables come out as plain lines.
+- Some italic faces still trip Tesseract on a few letters (e and c, h and
+  b in real words like "bills"); those pages may be marked Check this page.
+- A page curled at the spine is squared up as a flat sheet; the curl
+  itself isn't straightened.
 - Two pages in one photo work but read better as one page per photo.
 - iPhone HEIC photos open on the phone itself; a desktop browser that can't
   open HEIC says so.

@@ -29,7 +29,37 @@ export function tidy(s) {
     .replace(/(^|[\s“"])\|(?=[\s'’,.]|$)/g, "$1I")
     .replace(/([(\[“]) /g, "$1")
     .replace(/ ([)\]”])/g, "$1")
+    .replace(/[A-Za-z]+(?:['’][a-z]+)?/g, (w, at, all) => italicH(w, all.slice(0, at), all.slice(at + w.length)))
     .trim();
+}
+
+// In many italic book faces the h curls in at the foot and reads as a b
+// ("be bad counted them", "bis", "tbe"). Mend it only where the b can't be
+// right: letter pairs English doesn't start or end a word with, words
+// that don't exist, and "be"/"bad" where the next word shows it's a
+// slip ("be was", "she bad been").
+const H_WORDS = new Map(Object.entries({
+  bis: "his", bim: "him", ber: "her", bers: "hers", bimself: "himself", berself: "herself",
+  bas: "has", bave: "have", baving: "having",
+}));
+const AFTER_HE = new Set("was were knew saw went came took did could would should will can may might must has is does began ran gave drove wrote spoke rose grew threw thought said looked turned walked stood sat smiled laughed waited wanted seemed stopped".split(" "));
+const AFTER_HAD = new Set("been not never no to some only just already always made gone come seen done known taken found heard left told given got become".split(" "));
+const PRONOUN = new Set("i he she it we they you who there".split(" "));
+const DESCRIBES = new Set("a an the very so too really quite not how as".split(" "));
+function italicH(w, before, after) {
+  const lower = w.toLowerCase();
+  const keepCase = (r) => (w[0] === w[0].toUpperCase() ? r[0].toUpperCase() + r.slice(1) : r);
+  const next = (after.match(/^[\s"“”']*([A-Za-z]+)/) || [])[1];
+  const prev = (before.match(/([A-Za-z]+)[\s"“”',]*$/) || [])[1];
+  const n = next && next.toLowerCase();
+  const p = prev && prev.toLowerCase();
+  if (H_WORDS.has(lower)) return keepCase(H_WORDS.get(lower));
+  const pastTense = (x) => x && /^[a-z]{3,}ed$/.test(x) && !/eed$/.test(x);
+  if (lower === "be" && n && (AFTER_HE.has(n) || n === "bad") && p !== "to" && p !== "will" && p !== "would" && p !== "could" && p !== "must" && p !== "may" && p !== "might" && p !== "should" && p !== "can" && p !== "not") return keepCase("he");
+  if (lower === "bad" && !DESCRIBES.has(p) && ((n && (AFTER_HAD.has(n) || pastTense(n))) || (p && (PRONOUN.has(p) || p === "be")))) return keepCase("had");
+  // tb-, wb-, sb-, cb- never start an English word; -cb, -tb, -sb, -gb
+  // never end one (mucb, eacb, clotb, rougb).
+  return w.replace(/^([TtWwSsCc])b(?=[a-z])/, "$1h").replace(/([cgst])b$/, "$1h");
 }
 
 function median(xs) {
