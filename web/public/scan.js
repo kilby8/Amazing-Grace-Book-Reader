@@ -6,6 +6,7 @@
 // book is saved. Photos are cleaned up first (lighting flattened, contrast
 // stretched), because shadows and a curled page are what trip OCR up most.
 import { cleanPage, finishBook, suggestOrder, buildEpub, LOW_CONFIDENCE } from "./scan-text.js";
+import { findPaper, quadSize, warpRGBA, warpTo, textAngle, linePitch } from "./scan-geometry.js";
 
 const TESS_VERSION = "5.1.1";
 const CDN = "https://cdn.jsdelivr.net/npm";
@@ -16,6 +17,11 @@ const TESS_PATHS = {
 };
 const MAX_SIDE = 2600;   // big enough for small print, small enough to be quick
 const MIN_SIDE = 1600;
+const WORK_SIDE = 3200;  // the photo is squared up at up to this size
+// Tesseract reads best when lines of print are about this far apart
+// (capital letters roughly 30 px tall). Print is scaled to it.
+const TARGET_PITCH = 58;
+const MAX_OUT_SIDE = 4200;
 
 const $ = (id) => document.getElementById(id);
 let els = null;
@@ -75,34 +81,170 @@ async function decode(file) {
   }
 }
 
-// Draw the photo upright and at a working size, then flatten the lighting:
-// each pixel is divided by the brightness around it, so a shadow across the
-// page or a dim corner turns into the same white paper. Then stretch the
-// contrast so the ink is properly dark.
+// Get the photo ready to read:
+//  1. draw it upright (EXIF, plus any quarter turn) at a working size;
+//  2. find the sheet of paper and cut it out along its own edges, which
+//     straightens a turned page and squares up one shot at an angle, and
+//     drops the table, the other page and anything else in the frame;
+//  3. level any tilt left in the lines of print;
+//  4. scale so the print is the size Tesseract reads best, whatever the
+//     typeface or however far away the photo was taken;
+//  5. flatten the lighting: each pixel is divided by the brightness around
+//     it, so a shadow across the page or a dim corner turns into the same
+//     white paper, then the contrast is stretched so the ink is dark.
+// cleanup.geometry === false skips 2-4 (the old way, kept as a fallback).
 export async function preparePhoto(file, rotation = 0, cleanup = {}) {
+  const X = cleanup;
+  const shaped = X.geometry === false ? await plainPhoto(file, rotation, X) : await squaredPhoto(file, rotation, X.pitch);
+  const { canvas, ctx } = shaped;
+  flatten(ctx, canvas.width, canvas.height, { ...X, cutOut: !!shaped.quad });
+  if (X.ink) inkWeight(ctx, canvas.width, canvas.height, X.ink);
+  return canvas;
+}
+
+function newCanvas(w, h) {
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(w));
+  canvas.height = Math.max(1, Math.round(h));
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingQuality = "high";
+  return { canvas, ctx };
+}
+
+function grayOf(ctx, w, h) {
+  const d = ctx.getImageData(0, 0, w, h).data;
+  const g = new Float32Array(w * h);
+  for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
+  return g;
+}
+
+async function drawUpright(file, rotation, side, grow) {
   const bmp = await decode(file);
   const w0 = bmp.width || bmp.naturalWidth;
   const h0 = bmp.height || bmp.naturalHeight;
   if (!w0 || !h0) throw new Error("This photo could not be opened");
   const long = Math.max(w0, h0);
-  const X = cleanup;
-  const maxSide = X.maxSide || MAX_SIDE;
-  const minSide = X.minSide || MIN_SIDE;
-  const scale = long > maxSide ? maxSide / long : long < minSide ? minSide / long : 1;
+  const scale = long > side ? side / long : grow && long < grow ? grow / long : 1;
   const w = Math.round(w0 * scale);
   const h = Math.round(h0 * scale);
   const turned = rotation % 180 !== 0;
-  const canvas = document.createElement("canvas");
-  canvas.width = turned ? h : w;
-  canvas.height = turned ? w : h;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  ctx.imageSmoothingQuality = "high";
-  ctx.translate(canvas.width / 2, canvas.height / 2);
-  ctx.rotate((rotation * Math.PI) / 180);
-  ctx.drawImage(bmp, -w / 2, -h / 2, w, h);
+  const c = newCanvas(turned ? h : w, turned ? w : h);
+  c.ctx.translate(c.canvas.width / 2, c.canvas.height / 2);
+  c.ctx.rotate((rotation * Math.PI) / 180);
+  c.ctx.drawImage(bmp, -w / 2, -h / 2, w, h);
+  c.ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (bmp.close) bmp.close();
-  flatten(ctx, canvas.width, canvas.height, X);
-  return canvas;
+  return c;
+}
+
+// The old preparation: the whole photo, sized to 1600-2600 px.
+async function plainPhoto(file, rotation, X) {
+  return drawUpright(file, rotation, X.maxSide || MAX_SIDE, X.minSide || MIN_SIDE);
+}
+
+// Finding and cutting out the page is the slow part and the same for
+// every retry of a page, so the last one is kept.
+let lastSquared = null;
+
+async function squaredPhoto(file, rotation, target = TARGET_PITCH) {
+  if (!(lastSquared && lastSquared.file === file && lastSquared.rotation === rotation)) {
+    lastSquared = { file, rotation, shape: await squareUp(file, rotation) };
+  }
+  const { page, W, H, quad, angle, pitch, work } = lastSquared.shape;
+  const long = Math.max(W, H);
+  let scale = pitch > 4 ? target / pitch : long > MAX_SIDE ? MAX_SIDE / long : long < MIN_SIDE ? MIN_SIDE / long : 1;
+  scale = Math.min(scale, 3.2);
+  const rad = (-angle * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad)), sin = Math.abs(Math.sin(rad));
+  let outW = (W * cos + H * sin) * scale, outH = (W * sin + H * cos) * scale;
+  const cap = Math.min(1, MAX_OUT_SIDE / Math.max(outW, outH), Math.sqrt(16e6 / (outW * outH)));
+  scale *= cap; outW *= cap; outH *= cap;
+  const out = newCanvas(outW, outH);
+  if (Array.isArray(quad)) {
+    // Straight from the photo to the finished page in one step: the page's
+    // corners, turned and scaled, are where the photo's quad lands.
+    const ox = out.canvas.width / 2, oy = out.canvas.height / 2;
+    const c = Math.cos(rad), s = Math.sin(rad);
+    const dest = [[-W / 2, -H / 2], [W / 2, -H / 2], [W / 2, H / 2], [-W / 2, H / 2]]
+      .map(([x, y]) => [ox + (x * c - y * s) * scale, oy + (x * s + y * c) * scale]);
+    const src = work.ctx.getImageData(0, 0, work.canvas.width, work.canvas.height);
+    const ow = out.canvas.width, oh = out.canvas.height;
+    out.ctx.putImageData(new ImageData(warpTo(src.data, src.width, src.height, quad, dest, ow, oh), ow, oh), 0, 0);
+    return { ...out, quad };
+  }
+  out.ctx.fillStyle = "#fff";
+  out.ctx.fillRect(0, 0, out.canvas.width, out.canvas.height);
+  out.ctx.translate(out.canvas.width / 2, out.canvas.height / 2);
+  out.ctx.rotate(rad);
+  out.ctx.scale(scale, scale);
+  out.ctx.drawImage(page, -W / 2, -H / 2);
+  out.ctx.setTransform(1, 0, 0, 1, 0, 0);
+  return { ...out, quad };
+}
+
+async function squareUp(file, rotation) {
+  const work = await drawUpright(file, rotation, WORK_SIDE, 0);
+  let W = work.canvas.width, H = work.canvas.height;
+  let page = work;
+  const { quad, mask } = findPaper(grayOf(work.ctx, W, H), W, H);
+  if (!quad && mask) {
+    // A close-up running off the photo: can't square it up, but paint out
+    // the table showing round it, so its grain isn't read as letters or
+    // taken for lines of print.
+    const img = work.ctx.getImageData(0, 0, W, H);
+    const d = img.data;
+    for (let y = 0; y < H; y++) {
+      const my = Math.min(mask.h - 1, Math.floor(y / mask.f));
+      for (let x = 0; x < W; x++) {
+        if (!mask.data[my * mask.w + Math.min(mask.w - 1, Math.floor(x / mask.f))]) {
+          const o = (y * W + x) * 4;
+          d[o] = d[o + 1] = d[o + 2] = 255;
+        }
+      }
+    }
+    work.ctx.putImageData(img, 0, 0);
+  }
+  if (quad) {
+    const size = quadSize(quad);
+    const ow = Math.round(size.w), oh = Math.round(size.h);
+    const src = work.ctx.getImageData(0, 0, W, H);
+    page = newCanvas(ow, oh);
+    page.ctx.putImageData(new ImageData(warpRGBA(src.data, W, H, quad, ow, oh), ow, oh), 0, 0);
+    W = ow; H = oh;
+  }
+  const gray = grayOf(page.ctx, W, H);
+  // Cut out along its edges, a page is already close to level; on its own
+  // a photo can be turned further.
+  const angle = textAngle(gray, W, H, quad ? 6 : 20);
+  const pitch = linePitch(gray, W, H, angle);
+  return { page: page.canvas, work, W, H, quad: quad || (mask ? "mask" : null), angle, pitch };
+}
+
+// Thicker or thinner strokes for typefaces Tesseract struggles with:
+// +1 darkens each pixel to its darkest neighbour (light, thin or faded
+// type), -1 lightens to the brightest (heavy bold type whose letters run
+// together).
+function inkWeight(ctx, W, H, k) {
+  const img = ctx.getImageData(0, 0, W, H);
+  const d = img.data;
+  const g = new Uint8ClampedArray(W * H);
+  for (let i = 0; i < g.length; i++) g[i] = d[i * 4];
+  const pick = k > 0 ? Math.min : Math.max;
+  const tmp = new Uint8ClampedArray(g.length);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      tmp[i] = pick(g[i], x > 0 ? g[i - 1] : g[i], x < W - 1 ? g[i + 1] : g[i]);
+    }
+  }
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const v = pick(tmp[i], y > 0 ? tmp[i - W] : tmp[i], y < H - 1 ? tmp[i + W] : tmp[i]);
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
 }
 
 function flatten(ctx, W, H, X = {}) {
@@ -134,7 +276,9 @@ function flatten(ctx, W, H, X = {}) {
     }
   }
   const bg = boxBlur(maxFilter(small, sw, sh, 2), sw, sh, 4);
-  const outside = surroundings(gray, W, H, f, sw, sh, small);
+  // Once the page has been cut out there's no table left to find; looking
+  // for one would take the dim side of the paper for it.
+  const outside = X.cutOut ? new Uint8Array(sw * sh) : surroundings(gray, W, H, f, sw, sh, small);
 
   // Gray / background -> 0..1 (1 = paper). Pick black and white points from
   // the histogram so faint print and grey paper both end up crisp.
@@ -321,10 +465,13 @@ const score = (r) => r.words * r.confidence;
 const weak = (r) => r.words < 30 || r.confidence < 60;
 
 // Tesseract sometimes finds nothing on a page it reads perfectly with the
-// contrast set a touch differently (it takes the page for a picture, or
-// misjudges the tilt). So a weak read is tried again with firmer clean-up,
-// and then, if still weak, the other ways round. The best read wins.
-const CLEANUPS = [{}, { white: 0.82 }, { white: 0.78, denoise: 2 }];
+// print a touch bigger or the contrast set a touch differently (it takes
+// the page for a picture, or misjudges the tilt). So a weak read is tried
+// again at another size, then the other ways round, then with heavier
+// strokes (thin or faded type), then without squaring up (in case the page
+// was found wrongly) and with the old firmer clean-ups. The best read wins.
+const FIRST = [{}, { pitch: TARGET_PITCH * 1.3 }];
+const LATER = [{ ink: 1 }, { geometry: false }, { geometry: false, white: 0.82 }, { geometry: false, white: 0.78, denoise: 2 }];
 
 async function readPage(page) {
   const worker = await loadWorker();
@@ -339,19 +486,25 @@ async function readPage(page) {
     }
     return r;
   };
-  for (const c of CLEANUPS) {
+  for (const c of FIRST) {
     await attempt(base, c);
-    if (!weak(best)) return best;
+    if (!weak(best)) break;
   }
   // Still very little readable text: the photo is probably sideways or
   // upside down (unless the reader turned it themselves).
-  if (!page.userRotated) {
+  if (weak(best) && !page.userRotated) {
     for (const turn of [90, 270, 180]) {
-      for (const c of CLEANUPS.slice(0, 2)) {
+      for (const c of FIRST) {
         const r = await attempt((base + turn) % 360, c);
         if (!weak(r)) break;
       }
       if (!weak(best) && best.confidence > 80) break;
+    }
+  }
+  if (weak(best)) {
+    for (const c of LATER) {
+      await attempt(page.rotation, c);
+      if (!weak(best)) break;
     }
   }
   return best;

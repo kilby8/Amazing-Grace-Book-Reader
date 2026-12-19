@@ -1,0 +1,211 @@
+{
+ "title": "THE SALT ROAD",
+ "pages": [
+  {
+   "n": 101,
+   "file": "CROOKED_101.jpg",
+   "font": "italic",
+   "what": "italic, turned 14 degrees, off to the lower right, on wood grain",
+   "shot": {
+    "w": 1200,
+    "h": 1600,
+    "back": "wood",
+    "x": 320,
+    "y": 370,
+    "scale": 0.66,
+    "rz": 14
+   },
+   "paras": [
+    "The carts came down from the hills before dawn, each one loaded with grey salt in sacks of rough cloth. Thomas counted them from the bridge as he had counted them every morning since he was a boy, and he knew the drivers by the way they held the reins.",
+    "Old Peter drove with his elbows out, as if he were rowing. The widow Harker drove with one hand and ate bread with the other. Young Simon, who was new that spring, drove as though the mule might bolt at any moment, which it never did.",
+    "Today there were eleven carts instead of twelve, and Thomas felt the gap in the line the way you feel a missing step on a dark stair."
+   ]
+  },
+  {
+   "n": 102,
+   "file": "CROOKED_102.jpg",
+   "font": "bold",
+   "what": "bold, phone tipped back so the page narrows at the top, off to the left, pale desk",
+   "shot": {
+    "w": 1200,
+    "h": 1600,
+    "back": "pale",
+    "x": 50,
+    "y": 230,
+    "scale": 0.78,
+    "rx": 28,
+    "ry": -8,
+    "persp": 1500
+   },
+   "paras": [
+    "He waited until the last cart had rattled past and then walked up the road toward the market square. The stalls were still half built, their awnings rolled and tied, and the baker had only just opened his shutters.",
+    "Nobody had seen the twelfth cart. The widow said it had been behind her at the crossroads. Peter said he had heard nothing at all, though he admitted that he rarely heard anything over the sound of his own singing.",
+    "Thomas bought a loaf, broke it in two, and set off back toward the hills with half of it in each pocket."
+   ]
+  },
+  {
+   "n": 103,
+   "file": "CROOKED_103.jpg",
+   "font": "oldstyle",
+   "what": "old-style book type, turned the other way 20 degrees, small in the top left corner, patterned cloth",
+   "shot": {
+    "w": 1200,
+    "h": 1600,
+    "back": "cloth",
+    "x": 40,
+    "y": 50,
+    "scale": 0.62,
+    "rz": -20
+   },
+   "paras": [
+    "The road climbed in long loops between stone walls. Sheep watched him pass with the patient disapproval of creatures who have seen a great many people hurry and have never once seen it do any good.",
+    "At the third bend he found a sack lying in the ditch. It had split along one seam, and the salt had spilled across the grass in a white fan, bright as frost in the early light.",
+    "He knelt and touched it. The grains were dry. Whatever had happened here had happened after the dew, which meant it had happened within the hour."
+   ]
+  },
+  {
+   "n": 104,
+   "file": "CROOKED_104.jpg",
+   "font": "typewriter",
+   "what": "typewriter type, shot from the side so the page is a trapezoid, dark table",
+   "shot": {
+    "w": 1200,
+    "h": 1600,
+    "back": "dark",
+    "x": 170,
+    "y": 200,
+    "scale": 0.8,
+    "ry": 32,
+    "rz": 5,
+    "persp": 1400
+   },
+   "paras": [
+    "Further on there were wheel ruts where the cart had left the road. They cut across a field of thistles and ran toward a stand of birches at the bottom of the slope, where a stream turned silver under the trees.",
+    "Thomas followed them carefully, keeping to one side so that he would not spoil the marks. His grandfather had taught him to read tracks the way other boys were taught to read letters, slowly and with great attention to small things.",
+    "The mule had been walking, not running. Whoever drove it had not been afraid."
+   ]
+  },
+  {
+   "n": 105,
+   "file": "CROOKED_105.jpg",
+   "font": "display",
+   "what": "high-contrast display serif, tipped forward and turned 8 degrees, page corner out of frame, wood grain",
+   "shot": {
+    "w": 1200,
+    "h": 1600,
+    "back": "wood",
+    "x": 230,
+    "y": 310,
+    "scale": 0.74,
+    "rx": -22,
+    "rz": 8,
+    "persp": 1600
+   },
+   "paras": [
+    "He found the cart beneath the birches with its shafts resting on the ground. The mule was drinking from the stream, its harness loosened, and it lifted its head to look at him with mild interest before going back to the water.",
+    "There was no one in sight. The sacks were stacked neatly in the back of the cart, all but the one he had found in the ditch, and on top of them lay a folded coat and a wooden flute.",
+    "Thomas recognised the flute at once. It belonged to Simon, who played it badly and often."
+   ]
+  },
+  {
+   "n": 106,
+   "file": "CROOKED_106.jpg",
+   "font": "sans",
+   "what": "light sans serif, turned the other way 10 degrees and shot from the side, pale desk",
+   "shot": {
+    "w": 1200,
+    "h": 1600,
+    "back": "pale",
+    "x": 100,
+    "y": 220,
+    "scale": 0.72,
+    "rz": -10,
+    "ry": -18,
+    "persp": 1600
+   },
+   "paras": [
+    "He called the boy's name twice. The second time an answer came from somewhere upstream, faint and cheerful, and a moment later Simon appeared between the trees with his trousers rolled to the knee and a fish held up in both hands.",
+    "He had stopped, he said, because the mule was thirsty, and then he had seen the fish, and then he had seen a bigger one, and after that he had rather lost track of the morning.",
+    "Thomas looked at the fish, and at the boy, and at the patient mule, and found that he could not be angry at all."
+   ]
+  },
+  {
+   "n": 107,
+   "file": "CROOKED_107.jpg",
+   "font": "serif",
+   "what": "book serif, turned 33 degrees, patterned cloth",
+   "shot": {
+    "w": 1200,
+    "h": 1600,
+    "back": "cloth",
+    "x": 160,
+    "y": 210,
+    "scale": 0.6,
+    "rz": 33
+   },
+   "paras": [
+    "They mended the split sack with a length of twine from Thomas's pocket and scooped up what salt they could from the ditch on the way back. It was not much, but the market would not miss it.",
+    "Simon walked beside the mule and talked the whole way. He talked about the fish, and about his sister, who was going to be married in the autumn, and about a dog he had once owned that could open gates with its nose.",
+    "By the time they reached the square the stalls were open and the sun was well up over the roofs."
+   ]
+  },
+  {
+   "n": 108,
+   "file": "CROOKED_108.jpg",
+   "font": "italic",
+   "what": "italic, taken from far away so the page is small and off to the upper left, dark table",
+   "shot": {
+    "w": 1200,
+    "h": 1600,
+    "back": "dark",
+    "x": -90,
+    "y": -100,
+    "scale": 0.55,
+    "rz": -6
+   },
+   "paras": [
+    "The widow Harker saw them first and raised her bread in greeting. Old Peter stopped singing long enough to ask where on earth they had been, and then started again before anyone could tell him.",
+    "Thomas went back to the bridge that evening and stood there for a long while, watching the empty road. Twelve carts had come down that morning, in the end, and twelve had gone home again.",
+    "It was, he decided, as good a day as any he could remember."
+   ]
+  },
+  {
+   "n": 109,
+   "file": "CROOKED_109.jpg",
+   "font": "serif",
+   "what": "close-up: the page fills the whole photo (no edges to find), turned 7 degrees",
+   "shot": {
+    "w": 1200,
+    "h": 1600,
+    "back": "dark",
+    "x": 160,
+    "y": 300,
+    "scale": 1.42,
+    "rz": 7
+   },
+   "paras": [
+    "Simon's sister was married at the end of September, on a bright cold morning with the leaves just turning. The whole village came down to the church, and the salt carts stood in a row outside the gate with ribbons tied to their shafts.",
+    "Thomas wore his good coat and stood near the back. When the bells began he found that he was thinking, for no reason he could name, of the fish in the stream and the patient mule, and of how easily a missing thing can turn out to be only a boy who has wandered off to look at the water."
+   ]
+  },
+  {
+   "n": 110,
+   "file": "CROOKED_110.jpg",
+   "font": "bold",
+   "what": "bold, page fills most of the frame and runs off the bottom, turned the other way 9 degrees, wood grain",
+   "shot": {
+    "w": 1200,
+    "h": 1600,
+    "back": "wood",
+    "x": 140,
+    "y": 560,
+    "scale": 1.2,
+    "rz": -9
+   },
+   "paras": [
+    "In the winter that followed, the road froze hard and the carts came down more slowly. Thomas still counted them from the bridge each morning, stamping his feet against the cold, and each morning there were twelve.",
+    "Old Peter had taken to singing hymns instead of sea songs, which everyone agreed was an improvement, though nobody could say exactly why."
+   ]
+  }
+ ]
+}
