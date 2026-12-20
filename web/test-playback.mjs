@@ -174,6 +174,7 @@ try {
       const rate = this.playbackRate.value || 1;
       const entry = { startMs, endMs: startMs + ((this.buffer.duration - offset) / rate) * 1000, dur: this.buffer.duration, offset, stopped: false };
       window.__plays.push(entry);
+      window.__lastSource = this;
       const origStop = this.stop.bind(this);
       this.stop = (...a) => { entry.stopped = true; entry.endMs = Math.min(entry.endMs, performance.now()); return origStop(...a); };
       return orig.call(this, when, offset, ...rest);
@@ -275,7 +276,22 @@ try {
 
   // Speed change mid-chunk keeps one voice at a time and stays gapless.
   await page.evaluate(() => { const sp = document.getElementById("speed"); sp.value = "1.5"; sp.dispatchEvent(new Event("input")); });
-  await wait(40);
+  await wait(3);
+  // Faster, not higher: the chunk is time-stretched and played at rate 1,
+  // so the stand-in's 220 Hz tone is still 220 Hz at 1.5x.
+  const tone = await page.evaluate(() => {
+    const plays = window.__plays;
+    const src = window.__lastSource;
+    if (!src) return null;
+    const d = src.buffer.getChannelData(0);
+    let crossings = 0;
+    for (let i = 1; i < d.length; i++) if (d[i - 1] < 0 && d[i] >= 0) crossings++;
+    return { rate: src.playbackRate.value, hz: crossings / src.buffer.duration, ratio: src._origDuration / src.buffer.duration };
+  });
+  check("1.5x plays at rate 1 (no pitch shift)", tone && tone.rate === 1, JSON.stringify(tone));
+  check("1.5x tone stays at 220 Hz", tone && Math.abs(tone.hz - 220) < 220 * 0.03, JSON.stringify(tone));
+  check("1.5x audio is 1.5x shorter", tone && Math.abs(tone.ratio - 1.5) < 0.02, JSON.stringify(tone));
+  await wait(37);
   const ctl = await page.evaluate(() => window.__plays);
   check("never two chunks at once (pause, skips, speed)", overlaps(ctl) === 0, `${overlaps(ctl)} overlaps`);
   const ctlGaps = ctl.filter((p) => p.endMs - p.startMs > 1).slice(-4);

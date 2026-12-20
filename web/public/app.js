@@ -16,6 +16,7 @@
 // pdf.js ships as an ES module from the CDN we pinned in index.html.
 import * as pdfjsLib from "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.5.136/pdf.min.mjs";
 import { initScanner, openScanner } from "./scan.js";
+import { stretchBuffer } from "./stretch.js";
 pdfjsLib.GlobalWorkerOptions.workerSrc =
   "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.5.136/pdf.worker.min.mjs";
 
@@ -1609,7 +1610,7 @@ els.engine.addEventListener("change", () => {
 
 els.speed.addEventListener("input", () => {
   syncSpeedChip();
-  if (state.isPlaying) {
+  if (state.isPlaying || (state.isPaused && els.engine.value !== "browser")) {
     if (els.engine.value === "browser") {
       const restartFromPage = state.currentPage;
       const restartOffset = state.lastCharOffset;
@@ -1620,8 +1621,8 @@ els.speed.addEventListener("input", () => {
       });
     } else if (els.engine.value === "pocket") {
       pocketSetRate(Number(els.speed.value) || 1.0);
-    } else if (pocketSource) {
-      pocketSource.playbackRate.value = Number(els.speed.value);
+    } else if (pocketSource && pocketSource._elevenLabsBuffer) {
+      elevenLabsSetRate(Number(els.speed.value) || 1.0);
     }
   }
 });
@@ -2233,12 +2234,22 @@ function pocketRecovered(s) {
   if (!s.waiting && state.isPlaying) setStatus(`Reading page ${state.currentPage} \u2026`, "quiet");
 }
 
-function makePocketSource(s, idx, rate) {
+// A buffer source that plays `buffer` `rate` times faster without raising
+// the pitch: the samples are time-stretched (stretch.js) and played at
+// playbackRate 1. `_origDuration` keeps the unstretched length, since all
+// position maths here works in seconds of the original audio.
+function makeSpeedSource(buffer, rate) {
   const ctx = getAudioCtx();
   const source = ctx.createBufferSource();
-  source.buffer = s.items[idx].buffer;
-  source.playbackRate.value = rate;
+  source.buffer = stretchBuffer(ctx, buffer, rate);
+  source._origDuration = buffer.duration;
+  source._rate = rate;
   source.connect(ctx.destination);
+  return source;
+}
+
+function makePocketSource(s, idx, rate) {
+  const source = makeSpeedSource(s.items[idx].buffer, rate);
   source.onended = () => onPocketEnded(s, source);
   return source;
 }
@@ -2256,7 +2267,7 @@ function playPocketItem(s, idx, offset) {
   const source = makePocketSource(s, idx, rate);
   s.cur = { idx, source, startCtx: ctx.currentTime, offset, rate };
   s.waiting = false;
-  source.start(0, offset);
+  source.start(0, offset / rate);
   becameCurrent(s);
   schedulePocketNext(s);
 }
@@ -2353,10 +2364,17 @@ function pocketSetRate(rate) {
   if (!s || !s.cur) return;
   const ctx = getAudioCtx();
   const played = s.cur.offset + Math.max(0, ctx.currentTime - s.cur.startCtx) * s.cur.rate;
-  s.cur.source.playbackRate.value = rate;
+  // Swap in the same chunk stretched for the new speed, from the same spot.
+  const old = s.cur.source;
+  const source = makePocketSource(s, s.cur.idx, rate);
+  old.onended = null;
+  try { old.stop(); } catch (_) {}
+  source.start(0, played / rate);
+  s.cur.source = source;
   s.cur.startCtx = ctx.currentTime;
   s.cur.offset = played;
   s.cur.rate = rate;
+  pocketSource = source;
   pocketSource._startCtxTime = s.cur.startCtx - s.cur.offset / rate;
   if (s.next) {
     s.next.source.onended = null;
@@ -2553,15 +2571,15 @@ function playNextElevenLabsChunk() {
   }
 }
 
-function playElevenLabsDecodedChunk(buffer) {
+// `offset` is seconds into the chunk's (unstretched) audio.
+function playElevenLabsDecodedChunk(buffer, offset = 0) {
   const ctx = getAudioCtx();
-  const source = ctx.createBufferSource();
-  source.buffer = buffer;
-  source.playbackRate.value = Number(els.speed.value) || 1.0;
-  source.connect(ctx.destination);
+  const rate = Number(els.speed.value) || 1.0;
+  const source = makeSpeedSource(buffer, rate);
+  source._elevenLabsBuffer = buffer;
   pocketSource = source; // shared with pocket - we only ever have one playback pipeline live
-  noteChunkStart(state.elevenLabsQueue, state.elevenLabsIndex);
-  source._startCtxTime = ctx.currentTime;
+  if (!offset) noteChunkStart(state.elevenLabsQueue, state.elevenLabsIndex);
+  source._startCtxTime = ctx.currentTime - offset / rate;
   source.onended = () => {
     if (pocketSource !== source) return;
     pocketSource = null;
@@ -2570,11 +2588,22 @@ function playElevenLabsDecodedChunk(buffer) {
     state.elevenLabsIndex += 1;
     playNextElevenLabsChunk();
   };
-  source.start(0);
+  source.start(0, offset / rate);
   setStatus(
     `ElevenLabs: chunk ${state.elevenLabsIndex + 1}/${state.elevenLabsQueue.length} on page ${state.currentPage} \u2026`,
     "busy"
   );
+}
+
+// Speed change mid-chunk: carry on from the same spot at the new speed.
+function elevenLabsSetRate(rate) {
+  const old = pocketSource;
+  const ctx = getAudioCtx();
+  const oldRate = old._rate || rate;
+  const played = Math.max(0, (ctx.currentTime - old._startCtxTime) * oldRate);
+  old.onended = null;
+  try { old.stop(); } catch (_) {}
+  playElevenLabsDecodedChunk(old._elevenLabsBuffer, Math.min(played, old._elevenLabsBuffer.duration - 0.01));
 }
 
 // ----- position slider (seek within current page) -----
@@ -2648,7 +2677,8 @@ function startPosTicker() {
       const speed = Number(els.speed.value) || 1.0;
       const startCtxTime = pocketSource._startCtxTime ?? ctx.currentTime;
       const elapsed = Math.max(0, (ctx.currentTime - startCtxTime) * speed);
-      const frac = buffer ? Math.min(1, elapsed / Math.max(0.001, buffer.duration)) : 0;
+      const dur = pocketSource._origDuration ?? (buffer ? buffer.duration : 0);
+      const frac = buffer ? Math.min(1, elapsed / Math.max(0.001, dur)) : 0;
       const max = Math.max(1, queue.length);
       els.audioPos.max = String(max);
       if (!state.isDraggingSlider) {
