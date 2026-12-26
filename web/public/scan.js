@@ -6,7 +6,7 @@
 // book is saved. Photos are cleaned up first (lighting flattened, contrast
 // stretched), because shadows and a curled page are what trip OCR up most.
 import { cleanPage, finishBook, suggestOrder, buildEpub, LOW_CONFIDENCE } from "./scan-text.js";
-import { findPaper, quadSize, warpRGBA, warpTo, textAngle, linePitch } from "./scan-geometry.js";
+import { findPaper, quadSize, warpRGBA, warpTo, textAngle, linePitch, bendField, unbendRGBA } from "./scan-geometry.js";
 
 const TESS_VERSION = "5.1.1";
 const CDN = "https://cdn.jsdelivr.net/npm";
@@ -86,7 +86,8 @@ async function decode(file) {
 //  2. find the sheet of paper and cut it out along its own edges, which
 //     straightens a turned page and squares up one shot at an angle, and
 //     drops the table, the other page and anything else in the frame;
-//  3. level any tilt left in the lines of print;
+//  3. level any tilt left in the lines of print, and straighten lines
+//     that still bend (an open book's page curling into the spine);
 //  4. scale so the print is the size Tesseract reads best, whatever the
 //     typeface or however far away the photo was taken;
 //  5. flatten the lighting: each pixel is divided by the brightness around
@@ -217,7 +218,35 @@ async function squareUp(file, rotation) {
   // a photo can be turned further.
   const angle = textAngle(gray, W, H, quad ? 6 : 20);
   const pitch = linePitch(gray, W, H, angle);
-  return { page: page.canvas, work, W, H, quad: quad || (mask ? "mask" : null), angle, pitch };
+  const kind = quad || (mask ? "mask" : null);
+  const bent = unbend(page.canvas, W, H, angle);
+  if (bent) return { page: bent.canvas, work, W: bent.canvas.width, H: bent.canvas.height, quad: quad ? "bent" : kind, angle: 0, pitch: bent.pitch };
+  return { page: page.canvas, work, W, H, quad: kind, angle, pitch };
+}
+
+// A page curling into the spine (or bulging in the middle) still has bent
+// lines after it is cut out and levelled. Level it, measure the bend, and
+// if the lines drift by more than a sixth of a line gap across the page,
+// move each column up or down so they run straight. Returns null for a
+// flat page, which then goes on exactly as before.
+function unbend(pageCanvas, W, H, angle) {
+  const rad = (-angle * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad)), sin = Math.abs(Math.sin(rad));
+  const lw = Math.round(W * cos + H * sin), lh = Math.round(W * sin + H * cos);
+  const lev = newCanvas(lw, lh);
+  lev.ctx.fillStyle = "#fff";
+  lev.ctx.fillRect(0, 0, lw, lh);
+  lev.ctx.translate(lw / 2, lh / 2);
+  lev.ctx.rotate(rad);
+  lev.ctx.drawImage(pageCanvas, -W / 2, -H / 2);
+  lev.ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const field = bendField(grayOf(lev.ctx, lw, lh), lw, lh);
+  if (!field) return null;
+  const src = lev.ctx.getImageData(0, 0, lw, lh);
+  const out = newCanvas(lw, lh);
+  out.ctx.putImageData(new ImageData(unbendRGBA(src.data, lw, lh, field), lw, lh), 0, 0);
+  const pitch = linePitch(grayOf(out.ctx, lw, lh), lw, lh, 0) || field.pitch;
+  return { canvas: out.canvas, pitch, bend: field.bend };
 }
 
 // Thicker or thinner strokes for typefaces Tesseract struggles with:
