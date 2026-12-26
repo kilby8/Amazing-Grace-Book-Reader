@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { startCdn } from "./test-cdn.mjs";
 import { cleanPage, joinLines, finishBook, suggestOrder, buildEpub, tidy, sameHead } from "./public/scan-text.js";
-import { findPage, findPaper, homography, applyH, textAngle, linePitch, quadSize } from "./public/scan-geometry.js";
+import { findPage, findPaper, homography, applyH, textAngle, linePitch, quadSize, bendField, unbendRGBA } from "./public/scan-geometry.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIX = join(HERE, "test-fixtures", "scan");
@@ -134,6 +134,48 @@ check("real b words are left alone", tidy("It will be had for a song. To be was 
   check("the perspective map sends corner to corner", Math.abs(m[0] - 130) < 1e-6 && Math.abs(m[1] - 170) < 1e-6);
   const sz = quadSize([[0, 0], [100, 0], [100, 200], [0, 200]]);
   check("page size comes from its sides", sz.w === 100 && sz.h === 200);
+}
+
+// ---------- bent lines (a page curling into the spine) ----------
+{
+  const W = 1000, H = 1300, P = 32;
+  // Lines that dip into a spine on the left (more so further from the
+  // middle of the page) and bulge a little in the middle.
+  const bendAt = (x, y) => 40 * Math.exp(-x / 150) * (y - 650) / 650 + 18 * Math.sin(Math.PI * x / W);
+  const page = (bent, border) => {
+    const g = new Float32Array(W * H).fill(230);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (border && (x < 40 || y > H - 40)) { g[y * W + x] = 80 + 30 * Math.sin((x + y * 0.05) / 3); continue; }
+        if (x < 80 || x > 920 || y < 100 || y > 1200) continue;
+        const Y = bent ? y - bendAt(x, y) : y;
+        const r = (Y - 100) % P;
+        if (r > 8 && r < 20 && Math.sin(x / 4) > -0.5 && Math.floor(x / 70) % 6 !== 5) g[y * W + x] = 40;
+      }
+    }
+    return g;
+  };
+  const g = page(true, false);
+  const f = bendField(g, W, H);
+  let err = 0, n = 0;
+  if (f) {
+    for (let y = 150; y < 1150; y += 50) {
+      let m1 = 0, m2 = 0, k = 0;
+      for (let x = 100; x <= 900; x += 50) { m1 += f.at(x, y); m2 += bendAt(x, y); k++; }
+      for (let x = 100; x <= 900; x += 50) { err += Math.abs(f.at(x, y) - m1 / k - (bendAt(x, y) - m2 / k)); n++; }
+    }
+  }
+  check("bent lines are found and measured to within a pixel or two", f && err / n < 1.5, f ? `bend ${f.bend.toFixed(2)} err ${(err / n).toFixed(2)}` : "none");
+  if (f) {
+    const rgba = new Uint8ClampedArray(W * H * 4);
+    for (let i = 0; i < W * H; i++) rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = g[i];
+    const out = unbendRGBA(rgba, W, H, f);
+    const g2 = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i++) g2[i] = out[i * 4];
+    check("once straightened, the lines are straight", bendField(g2, W, H) === null);
+  }
+  check("straight lines are left alone", bendField(page(false, false), W, H) === null);
+  check("table grain round a flat page isn't taken for bent lines", bendField(page(false, true), W, H) === null);
 }
 
 // ----- 2. the EPUB -----
@@ -315,6 +357,25 @@ if (!CHROME || !process.env.CDN_DIR) {
     console.log(`      crooked photos: ${(cMean * 100).toFixed(1)}% of words right on average, ${(crookedSecs / crooked.length).toFixed(1)} s a page`);
     check(`crooked photos read at 96% or better on average (got ${(cMean * 100).toFixed(1)}%)`, cMean >= 0.96);
     check("every crooked photo reads at 90% or better", cAcc.every((a) => a >= 0.9), cAcc.map((a) => (a * 100).toFixed(1)).join(", "));
+    await page.click("#scanDiscard");
+
+    // Photos of an open book: lines curl into the spine or bow with a
+    // page bulging in the middle (curved.json, made by make-curved.mjs).
+    const curved = JSON.parse(readFileSync(join(FIX, "curved.json"), "utf8")).pages;
+    const t2 = Date.now();
+    await (await page.$("#scanPicker")).uploadFile(...curved.map((p) => join(FIX, p.file)));
+    await page.waitForFunction((k) => {
+      const s = [...document.querySelectorAll("#scanList .scan-state")].map((n) => n.textContent);
+      return s.length === k && s.every((t) => !/Waiting|Reading/.test(t));
+    }, { timeout: 900000, polling: 1000 }, curved.length);
+    const curvedSecs = (Date.now() - t2) / 1000;
+    const vt = await page.$$eval("#scanList textarea", (n) => n.map((t) => t.value));
+    const vAcc = curved.map((p, i) => wordAccuracy(p.paras.join(" "), vt[i] || ""));
+    curved.forEach((p, i) => console.log(`      ${p.file} ${(vAcc[i] * 100).toFixed(1)}%  ${p.what}`));
+    const vMean = vAcc.reduce((a, b) => a + b, 0) / vAcc.length;
+    console.log(`      curved pages: ${(vMean * 100).toFixed(1)}% of words right on average, ${(curvedSecs / curved.length).toFixed(1)} s a page`);
+    check(`curved pages read at 97.5% or better on average (got ${(vMean * 100).toFixed(1)}%)`, vMean >= 0.975);
+    check("every curved page reads at 94% or better", vAcc.every((a) => a >= 0.94), vAcc.map((a) => (a * 100).toFixed(1)).join(", "));
     await page.click("#scanDiscard");
     check("no page errors", pageErrors.length === 0, pageErrors.join(" | "));
   } catch (e) {

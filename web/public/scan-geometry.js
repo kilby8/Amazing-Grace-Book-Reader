@@ -6,6 +6,8 @@
 //   warpGray / warp RGBA        -> the page cut out and made rectangular
 //   textAngle(gray, w, h)       -> how far the lines of print are tilted
 //   linePitch(gray, w, h)       -> distance between lines of print, in px
+//   bendField / unbendRGBA      -> lines that bend (an open book's page
+//                                  curling into the spine) made straight
 //
 // A phone photo of a page is rarely square on: the page is turned, off to
 // one side, small in the frame, or shot at an angle so it narrows away from
@@ -556,4 +558,301 @@ export function linePitch(gray, w, h, angle = 0) {
   const den = y0 - 2 * y1 + y2;
   const shift = den ? Math.max(-0.5, Math.min(0.5, (0.5 * (y0 - y2)) / den)) : 0;
   return (best + shift) * S.f;
+}
+
+// ---------- bent lines (a page curling into the spine) ----------
+// A book held open doesn't lie flat: the page curls down into the spine
+// and often bulges a little in the middle, so after the page is cut out
+// and levelled its lines of print still bend, rising or dipping towards
+// one side. Tesseract reads a line by following it straight across; when
+// a line drifts by more than about a third of the gap to the next, words
+// get mixed up with the line above or below.
+//
+// bendField measures the bend: the page is cut into narrow upright
+// strips, and in each stretch of each strip the row-by-row ink profile is
+// matched against the strip beside it, which says how far the lines move
+// up or down from one strip to the next. A smooth surface (a cubic spline
+// across the page times a parabola down it) is fitted to all those steps
+// at once, so a short last line of a paragraph or a blank margin doesn't
+// break the chain. unbendRGBA then moves each column up or down so every
+// line runs straight. Returns null when the lines are already straight
+// (bending by less than a sixth of the line gap), so flat pages are
+// never touched.
+
+// Grey crop of a rectangle (whole pixels).
+function crop(gray, w, x0, y0, cw, ch) {
+  const out = new Float32Array(cw * ch);
+  for (let y = 0; y < ch; y++) out.set(gray.subarray((y0 + y) * w + x0, (y0 + y) * w + x0 + cw), y * cw);
+  return out;
+}
+
+// Line gap near the middle of the page, where a bent line is still
+// nearly straight over a narrow width.
+function middlePitch(gray, w, h) {
+  const cw = Math.max(40, Math.round(w / 4));
+  let best = 0;
+  for (const fx of [0.5, 0.3, 0.7]) {
+    const x0 = Math.max(0, Math.min(w - cw, Math.round(w * fx - cw / 2)));
+    const p = linePitch(crop(gray, w, x0, 0, cw, h), cw, h, 0);
+    if (p > 4) { best = p; break; }
+  }
+  return best;
+}
+
+// Uniform cubic B-spline basis value for knot spacing 1, centred on 0.
+function bspline(t) {
+  const a = Math.abs(t);
+  if (a >= 2) return 0;
+  if (a >= 1) return ((2 - a) ** 3) / 6;
+  return (4 - 6 * a * a + 3 * a ** 3) / 6;
+}
+
+export function bendField(gray, w, h, pitch = 0, minBend = 0.15) {
+  const p0 = pitch > 4 ? pitch : middlePitch(gray, w, h);
+  if (!(p0 > 4)) return null;
+  // Work small: about 14 px from one line to the next.
+  const f = Math.max(1, p0 / 14);
+  const S = shrink(gray, w, h, Math.max(w, h) / f);
+  const sw = S.w, sh = S.h, P = p0 / S.f;
+  if (sw < 6 * P || sh < 6 * P) return null;
+  // Ink: how much darker than the paper around it.
+  const bg = blur(S.gray, sw, sh, Math.max(3, Math.round(P * 1.5)));
+  const ink = new Float32Array(sw * sh);
+  for (let i = 0; i < ink.length; i++) ink[i] = Math.max(0, bg[i] * 0.92 - S.gray[i]);
+  // Narrow strips (a word or so wide, overlapping), so a curl that
+  // happens all within the last inch before the spine is still seen.
+  const SW = Math.max(6, Math.round(P * 1.2)), step = Math.max(2, Math.round(SW * 0.4));
+  const strips = [];
+  const starts = [];
+  for (let x0 = 0; x0 + SW <= sw; x0 += step) starts.push(x0);
+  // The last strip runs to the edge, so a curl right at the spine counts.
+  if (starts.length && starts[starts.length - 1] + SW < sw) starts.push(sw - SW);
+  // How bright the paper is: a strip over the table, or the dark edge of
+  // the photo, is no place to look for lines.
+  const sorted = Float32Array.from(bg).sort();
+  const paperLevel = sorted[Math.floor(sorted.length * 0.9)];
+  for (const x0 of starts) {
+    const prof = new Float32Array(sh);
+    const pale = new Uint8Array(sh);
+    for (let y = 0; y < sh; y++) {
+      let s = 0, b = Infinity;
+      const row = y * sw + x0;
+      for (let x = 0; x < SW; x++) { s += ink[row + x]; if (bg[row + x] < b) b = bg[row + x]; }
+      prof[y] = s;
+      pale[y] = b > paperLevel * 0.6 ? 1 : 0;
+    }
+    // A little smoothing so letters' ascenders don't decide the match.
+    const sm = new Float32Array(sh);
+    for (let y = 0; y < sh; y++) sm[y] = (prof[Math.max(0, y - 1)] + 2 * prof[y] + prof[Math.min(sh - 1, y + 1)]) / 4;
+    strips.push({ xc: x0 + SW / 2, prof: sm, pale });
+  }
+  if (strips.length < 5) return null;
+  let inkMean = 0;
+  for (const s of strips) for (const v of s.prof) inkMean += v;
+  inkMean /= strips.length * sh;
+  // Steps between neighbouring strips, window by window down the page.
+  const half = Math.round(P * 2.5), maxLag = Math.floor(P * 0.5), ystep = Math.max(2, Math.round(P * 1.2));
+  const obs = []; // { x0, x1, y, d, wgt }
+  const Pi = Math.round(P);
+  // Lines of print repeat every line gap; wood grain, cloth and noise
+  // don't (or not at that spacing).
+  const linesLike = (A, yc, ma, sa) => {
+    let r = 0;
+    for (let y = yc - half; y + Pi <= yc + half; y++) r += (A[y] - ma) * (A[y + Pi] - ma);
+    return r / sa > 0.25;
+  };
+  for (let k = 0; k + 1 < strips.length; k++) {
+    const A = strips[k].prof, B = strips[k + 1].prof;
+    const pa = strips[k].pale, pb = strips[k + 1].pale;
+    for (let yc = half + maxLag; yc < sh - half - maxLag; yc += ystep) {
+      let ma = 0, sa = 0, ok = true;
+      for (let y = yc - half; y <= yc + half; y++) { ma += A[y]; if (!pa[y] || !pb[y]) ok = false; }
+      if (!ok) continue;
+      ma /= 2 * half + 1;
+      if (ma < inkMean * 0.35) continue;
+      for (let y = yc - half; y <= yc + half; y++) sa += (A[y] - ma) ** 2;
+      if (sa <= 0 || !linesLike(A, yc, ma, sa)) continue;
+      const cc = new Float64Array(2 * maxLag + 1);
+      let bestL = 0, bestC = -Infinity;
+      for (let L = -maxLag; L <= maxLag; L++) {
+        let mb = 0;
+        for (let y = yc - half; y <= yc + half; y++) mb += B[y + L];
+        mb /= 2 * half + 1;
+        let sab = 0, sb = 0;
+        for (let y = yc - half; y <= yc + half; y++) { const db = B[y + L] - mb; sab += (A[y] - ma) * db; sb += db * db; }
+        const c = sb > 0 ? sab / Math.sqrt(sa * sb) : -1;
+        cc[L + maxLag] = c;
+        if (c > bestC) { bestC = c; bestL = L; }
+      }
+      if (bestC < 0.6) continue;
+      // An edge of the search range isn't a real peak.
+      if (Math.abs(bestL) === maxLag) continue;
+      const y0 = cc[bestL + maxLag - 1], y1 = cc[bestL + maxLag], y2 = cc[bestL + maxLag + 1];
+      const den = y0 - 2 * y1 + y2;
+      const d = bestL + (den < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (y0 - y2)) / den)) : 0);
+      obs.push({ x0: strips[k].xc, x1: strips[k + 1].xc, y: yc + d / 2, d, wgt: (bestC - 0.5) * 2 });
+    }
+  }
+  if (obs.length < 12) return null;
+  // Fit D(x, y) = sum_i sum_j a_ij B_i(x) Y_j(y): M splines across, a
+  // parabola down. Only differences across x are observed, so the part
+  // that depends on y alone is free; a light ridge pins it at zero.
+  const M = 14, J = 3, N = M * J;
+  const knot = (sw - 1) / (M - 3);
+  const bx = (x, i) => bspline(x / knot - (i - 1));
+  const yn = (y) => (2 * y) / (sh - 1) - 1;
+  const by = (y, j) => (j === 0 ? 1 : j === 1 ? yn(y) : 1.5 * yn(y) ** 2 - 0.5);
+  const AtA = Array.from({ length: N }, () => new Float64Array(N));
+  const Atb = new Float64Array(N);
+  const row = new Float64Array(N);
+  for (const o of obs) {
+    for (let i = 0; i < M; i++) {
+      const dxv = bx(o.x1, i) - bx(o.x0, i);
+      for (let j = 0; j < J; j++) row[i * J + j] = dxv * by(o.y, j);
+    }
+    for (let a = 0; a < N; a++) {
+      if (!row[a]) continue;
+      Atb[a] += o.wgt * row[a] * o.d;
+      for (let b = 0; b < N; b++) AtA[a][b] += o.wgt * row[a] * row[b];
+    }
+  }
+  // Smoothness across x (second differences of neighbouring splines) and
+  // a tiny ridge.
+  let wsum = 0;
+  for (const o of obs) wsum += o.wgt;
+  const lam = wsum * 0.0005, ridge = wsum * 1e-5;
+  for (let j = 0; j < J; j++) {
+    for (let i = 1; i + 1 < M; i++) {
+      const idx = [(i - 1) * J + j, i * J + j, (i + 1) * J + j], cf = [1, -2, 1];
+      for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) AtA[idx[a]][idx[b]] += lam * cf[a] * cf[b];
+    }
+  }
+  for (let a = 0; a < N; a++) AtA[a][a] += ridge;
+  const coef = solve(AtA.map((r) => Array.from(r)), Array.from(Atb));
+  const raw = (x, y) => {
+    let s = 0;
+    for (let i = 0; i < M; i++) {
+      const v = bx(x, i);
+      if (!v) continue;
+      for (let j = 0; j < J; j++) s += coef[i * J + j] * v * by(y, j);
+    }
+    return s;
+  };
+  // Where the print is (so the bend is judged, and pinned, there only).
+  let xa = Infinity, xb = -Infinity, ya = Infinity, yb = -Infinity;
+  for (const o of obs) { xa = Math.min(xa, o.x0); xb = Math.max(xb, o.x1); ya = Math.min(ya, o.y); yb = Math.max(yb, o.y); }
+  // Remove the part that only depends on y (the mean across the print),
+  // on a small grid, and see how far the lines bend.
+  const GX = 48, GY = 32;
+  const grid = new Float32Array(GX * GY);
+  let worst = 0;
+  for (let gy = 0; gy < GY; gy++) {
+    const y = (gy / (GY - 1)) * (sh - 1);
+    let mean = 0, n = 0;
+    for (let gx = 0; gx < GX; gx++) {
+      const x = (gx / (GX - 1)) * (sw - 1);
+      const v = raw(Math.max(xa, Math.min(xb, x)), y);
+      grid[gy * GX + gx] = v;
+      if (x >= xa && x <= xb) { mean += v; n++; }
+    }
+    mean = n ? mean / n : 0;
+    for (let gx = 0; gx < GX; gx++) {
+      const x = (gx / (GX - 1)) * (sw - 1);
+      grid[gy * GX + gx] = Math.max(-3 * P, Math.min(3 * P, grid[gy * GX + gx] - mean));
+      if (y >= ya && y <= yb && x >= xa && x <= xb) worst = Math.max(worst, Math.abs(grid[gy * GX + gx]));
+    }
+  }
+  const bend = worst / P; // in line gaps
+  if (bend < minBend) return null;
+  // Back in the input's pixels: how far down the line through (x, y) sits.
+  const fx = (sw - 1) / (w - 1 || 1), fy = (sh - 1) / (h - 1 || 1);
+  const at = (x, y) => {
+    const gx = Math.max(0, Math.min(GX - 1.001, (x * fx * (GX - 1)) / (sw - 1)));
+    const gy = Math.max(0, Math.min(GY - 1.001, (y * fy * (GY - 1)) / (sh - 1)));
+    const ix = Math.floor(gx), iy = Math.floor(gy), tx = gx - ix, ty = gy - iy;
+    const g = (a, b) => grid[b * GX + a];
+    const v = (g(ix, iy) * (1 - tx) + g(ix + 1, iy) * tx) * (1 - ty) + (g(ix, iy + 1) * (1 - tx) + g(ix + 1, iy + 1) * tx) * ty;
+    return v * S.f;
+  };
+  // How much bigger the print is in each column than on average: the
+  // lines' spread down the page there (1 + dD/dy over the print). Print
+  // nearer the camera is bigger both ways, and where the page slopes
+  // down into the spine it is squeezed across as well; stretching each
+  // column across by the same amount evens the letters out.
+  const mag = new Float64Array(GX);
+  {
+    const ys = [];
+    for (let gy = 0; gy < GY; gy++) { const y = (gy / (GY - 1)) * (sh - 1); if (y >= ya && y <= yb) ys.push(gy); }
+    for (let gx = 0; gx < GX; gx++) {
+      if (ys.length < 3) { mag[gx] = 1; continue; }
+      let my = 0, mv = 0;
+      for (const gy of ys) { my += gy; mv += grid[gy * GX + gx]; }
+      my /= ys.length; mv /= ys.length;
+      let sxy = 0, sxx = 0;
+      for (const gy of ys) { const dy = gy - my; sxy += dy * (grid[gy * GX + gx] - mv); sxx += dy * dy; }
+      const slope = sxx ? sxy / sxx / ((sh - 1) / (GY - 1)) : 0;
+      mag[gx] = Math.max(0.6, Math.min(1.6, 1 + slope));
+    }
+  }
+  let mlo = Infinity, mhi = -Infinity;
+  for (let gx = 0; gx < GX; gx++) {
+    const x = (gx / (GX - 1)) * (sw - 1);
+    if (x >= xa && x <= xb) { mlo = Math.min(mlo, mag[gx]); mhi = Math.max(mhi, mag[gx]); }
+  }
+  // Output column X -> input column x: dx/dX = mag(x) / mean(mag), so the
+  // page keeps its width.
+  let xmap = null, outW = w;
+  if (mhi - mlo > 0.05) {
+    const magAt = (x) => {
+      const g = Math.max(0, Math.min(GX - 1.001, (x / (w - 1 || 1)) * (GX - 1)));
+      const i = Math.floor(g), t = g - i;
+      return mag[i] * (1 - t) + mag[i + 1] * t;
+    };
+    // Cumulative output position of each input column.
+    const pos = new Float64Array(w + 1);
+    for (let x = 0; x < w; x++) pos[x + 1] = pos[x] + 1 / magAt(x + 0.5);
+    const k = w / pos[w];
+    xmap = new Float32Array(w);
+    let x = 0;
+    for (let X = 0; X < w; X++) {
+      const target = (X + 0.5) / k;
+      while (x < w - 1 && pos[x + 1] < target) x++;
+      const span = pos[x + 1] - pos[x] || 1;
+      xmap[X] = x + (target - pos[x]) / span - 0.5;
+    }
+  }
+  return { at, bend, pitch: p0, observations: obs.length, across: xmap ? mhi / mlo : 1, xmap };
+}
+
+// Move every column so the lines run straight: the output pixel at
+// (x, Y) comes from (x, Y + D(x, Y)). Bilinear sampling; off the page is
+// white.
+export function unbendRGBA(src, w, h, field) {
+  const out = new Uint8ClampedArray(w * h * 4);
+  // D changes slowly: sample it every 8 px and interpolate down columns.
+  const STEP = 8;
+  const rows = Math.ceil(h / STEP) + 1;
+  const col = new Float32Array(rows);
+  for (let X = 0; X < w; X++) {
+    // Column X of the output comes from column sx of the input (the
+    // stretch across, if any), mixed from its two neighbours.
+    const sx = field.xmap ? Math.max(0, Math.min(w - 1, field.xmap[X])) : X;
+    const xa = Math.floor(sx), xb = Math.min(w - 1, xa + 1), tx = sx - xa;
+    for (let r = 0; r < rows; r++) col[r] = field.at(sx, Math.min(h - 1, r * STEP));
+    for (let y = 0; y < h; y++) {
+      const r = y / STEP, r0 = Math.min(rows - 2, Math.floor(r)), t = r - r0;
+      const sy = y + col[r0] * (1 - t) + col[r0 + 1] * t;
+      const o = (y * w + X) * 4;
+      if (sy < 0 || sy > h - 1) { out[o] = out[o + 1] = out[o + 2] = out[o + 3] = 255; continue; }
+      const y0 = Math.floor(sy), y1 = Math.min(h - 1, y0 + 1), ty = sy - y0;
+      const a = (y0 * w + xa) * 4, b = (y1 * w + xa) * 4, c = (y0 * w + xb) * 4, d = (y1 * w + xb) * 4;
+      for (let k = 0; k < 3; k++) {
+        const left = src[a + k] + (src[b + k] - src[a + k]) * ty;
+        const right = src[c + k] + (src[d + k] - src[c + k]) * ty;
+        out[o + k] = left + (right - left) * tx;
+      }
+      out[o + 3] = 255;
+    }
+  }
+  return out;
 }

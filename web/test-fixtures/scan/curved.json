@@ -1,0 +1,142 @@
+{
+ "title": "THE SALT ROAD",
+ "pages": [
+  {
+   "n": 111,
+   "file": "CURVED_111.jpg",
+   "font": "serif",
+   "what": "open book, lines bend down into the spine on the left",
+   "shot": {
+    "w": 1200,
+    "h": 1600,
+    "back": "dark",
+    "x": 152,
+    "y": 160,
+    "scale": 1.4,
+    "spine": "left",
+    "curl": 110,
+    "reach": 130,
+    "rz": 0
+   },
+   "paras": [
+    "The miller's wife kept a ledger of every cart that crossed the bridge, though nobody had asked her to. She wrote in pencil, small and neat, and when a page was full she sewed it into the back of the book with red thread so that the whole year hung together like a string of onions.",
+    "Thomas had seen the ledger once, on a wet afternoon when she had left it on the bench by the door. The columns marched down the paper in perfect order: the date, the driver, the number of sacks, and a last column with no heading at all, where she sometimes drew a small cross and sometimes a circle.",
+    "He never learned what the marks meant. When he asked, she only smiled and said that some things were for counting and some things were for remembering, and that a sensible person kept the two apart."
+   ]
+  },
+  {
+   "n": 112,
+   "file": "CURVED_112.jpg",
+   "font": "serif",
+   "what": "open book, spine on the right, page turned a little, on wood grain",
+   "shot": {
+    "w": 1200,
+    "h": 1600,
+    "back": "wood",
+    "x": 142,
+    "y": 170,
+    "scale": 1.4,
+    "spine": "right",
+    "curl": 140,
+    "reach": 170,
+    "rz": 4
+   },
+   "paras": [
+    "By the middle of March the river had risen so high that the water licked the underside of the bridge. The drivers slowed their mules to a walk and would not look down. Even old Peter, who feared nothing, kept his eyes fixed on the far bank and hummed a hymn under his breath.",
+    "The council met in the back room of the inn and argued for three nights about whether the bridge would hold. The blacksmith said it would. The schoolmaster said it would not. The innkeeper said nothing, because every argument sold another jug of ale.",
+    "In the end it was the widow Harker who settled the matter. She drove her cart across at noon on the fourth day, stopped in the very middle, climbed down, and ate her lunch sitting on the rail with her feet over the water."
+   ]
+  },
+  {
+   "n": 113,
+   "file": "CURVED_113.jpg",
+   "font": "oldstyle",
+   "what": "old-style type, page bulging up in the middle so every line bows, pale desk",
+   "shot": {
+    "w": 1200,
+    "h": 1600,
+    "back": "pale",
+    "x": 162,
+    "y": 194,
+    "scale": 1.37,
+    "bulge": 70,
+    "rz": 0
+   },
+   "paras": [
+    "Simon's mule had a white blaze on its face and a temper like a wasp. It bit the boy who brought its oats, kicked the post it was tied to, and once ate half a straw hat that a lady from the town had set down for a moment on the wall.",
+    "Yet it would do anything for Simon. If he whistled, it came. If he sang, it walked faster. If he fell asleep on the seat, which he often did on the long pull up from the river, it carried on along the road at exactly the same pace and stopped of its own accord at the gate of the salt house.",
+    "The other drivers said the mule was cleverer than the boy. Simon did not mind. He said that was why they got along."
+   ]
+  },
+  {
+   "n": 114,
+   "file": "CURVED_114.jpg",
+   "font": "typewriter",
+   "what": "typewriter type, spine on the left and a bulge, page turned the other way, on patterned cloth",
+   "shot": {
+    "w": 1200,
+    "h": 1600,
+    "back": "cloth",
+    "x": 155,
+    "y": 168,
+    "scale": 1.36,
+    "spine": "left",
+    "curl": 90,
+    "reach": 150,
+    "bulge": 40,
+    "rz": -5
+   },
+   "paras": [
+    "The letter came on a Tuesday, carried up from the town by the boy who swept the post office. It was addressed to the keeper of the bridge, which was not a post that anyone held, and so after some discussion it was given to Thomas, who had at least been counting the carts.",
+    "Inside was a single sheet of good paper. A company in the city wished to build a railway along the valley, and they would be grateful for any information about the traffic on the old salt road, its seasons, and the number of carts that used it in a year.",
+    "Thomas read it twice and then walked to the mill to ask the miller's wife for her ledger."
+   ]
+  },
+  {
+   "n": 115,
+   "file": "CURVED_115.jpg",
+   "font": "sans",
+   "what": "light sans type, spine on the right, a deep curl",
+   "shot": {
+    "w": 1200,
+    "h": 1600,
+    "back": "dark",
+    "x": 152,
+    "y": 170,
+    "scale": 1.4,
+    "spine": "right",
+    "curl": 190,
+    "reach": 110,
+    "rz": 0
+   },
+   "paras": [
+    "She would not lend it. She said the ledger had never left the mill and never would, but that he might sit at her kitchen table and copy whatever he liked, provided he wiped his boots and did not lean on the pages.",
+    "So for six evenings Thomas sat by her stove with a candle and a borrowed pen and turned her small neat figures into a long column of totals. The carts came to more than he had guessed. In a good year there had been nearly four thousand crossings, and in the worst year of the fever there had still been more than a thousand.",
+    "When he had finished she looked over his sums, found one mistake, and made him a cup of tea."
+   ]
+  },
+  {
+   "n": 116,
+   "file": "CURVED_116.jpg",
+   "font": "display",
+   "what": "display serif, a gentle curl at the left spine, page a little small in the frame",
+   "shot": {
+    "w": 1200,
+    "h": 1600,
+    "back": "wood",
+    "x": 256,
+    "y": 320,
+    "scale": 1.2,
+    "spine": "left",
+    "curl": 70,
+    "reach": 200,
+    "rz": 2
+   },
+   "paras": [
+    "The reply from the city was polite and brief. The company thanked him for his trouble, enclosed a small sum for his time, and regretted to say that the figures did not justify a line through so quiet a valley.",
+    "Thomas showed the letter to the miller's wife. She read it standing at the door with flour on her hands, and then she laughed so long and so hard that the miller came out to see what was the matter.",
+    "That night, in the last column of the ledger, beside the date, she drew a very large circle."
+   ]
+  }
+ ]
+}

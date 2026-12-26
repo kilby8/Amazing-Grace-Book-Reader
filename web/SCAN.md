@@ -25,6 +25,15 @@ Turn photos of a printed book into a book you can listen to.
      table showing round it is painted white;
    - any tilt left in the lines of print is levelled (the angle at which
      the ink piles up into the sharpest rows);
+   - lines that still bend (a page curling down into the spine, or
+     bulging up in the middle, as an open book does) are straightened
+     (`bendField` / `unbendRGBA`): the page is cut into narrow upright
+     strips, the lines of print in each are matched against the strip
+     beside it to see how far they rise or dip, a smooth surface is
+     fitted to all of that, and each column is moved up or down (and
+     stretched across where the print is squeezed) until every line runs
+     straight. A page whose lines bend by less than a sixth of the gap
+     between lines is left exactly as it was;
    - the print is scaled so lines are about 58 px apart, the size
      Tesseract reads best, whatever the typeface or how far away the photo
      was taken;
@@ -71,11 +80,19 @@ low resolution. `CROOKED_*` (`crooked.json`, made by `make-crooked.mjs`)
 are crooked photos: turned up to 33°, off-centre, small in the frame, shot
 at an angle, on wood grain, patterned cloth and a pale desk, close-ups
 running off the photo, set in italic, bold, old-style, typewriter,
-display-serif and light sans type.
+display-serif and light sans type. `CURVED_*` (`curved.json`, made by
+`make-curved.mjs`) are photos of an open book: lines curling into the
+spine on either side, a page bulging in the middle, both at once, a deep
+curl and a gentle one.
 
 Results on 2026-12-19: ordinary photos 100% of words right, dim ones
 97–98%, crooked ones 98.7% on average (every one at least 91%; before the
 squaring-up, 57%), about 1.6 s a page for the crooked ones.
+
+Results on 2026-12-26: curved pages 98.6% of words right on average
+(every one at least 96%; before the straightening, 95.0%, worst 88.9%),
+about 1.5 s a page. Ordinary, dim and crooked photos read exactly as
+before.
 
 ## Limits
 
@@ -84,8 +101,9 @@ squaring-up, 57%), about 1.6 s a page for the crooked ones.
   columns read less well; tables come out as plain lines.
 - Some italic faces still trip Tesseract on a few letters (e and c, h and
   b in real words like "bills"); those pages may be marked Check this page.
-- A page curled at the spine is squared up as a flat sheet; the curl
-  itself isn't straightened.
+- Bent lines are straightened, but print very close to a deep spine is
+  also squeezed and shaded, and the last letter or two of a line there
+  can still be misread.
 - Two pages in one photo work but read better as one page per photo.
 - iPhone HEIC photos open on the phone itself; a desktop browser that can't
   open HEIC says so.
